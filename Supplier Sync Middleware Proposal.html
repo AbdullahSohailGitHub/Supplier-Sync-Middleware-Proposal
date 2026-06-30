@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WooCommerce → Middleware Architecture | Proposal</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root{
+    --bg:#0B0E14;
+    --surface:#11151E;
+    --surface-2:#171C27;
+    --line:#232938;
+    --text:#E8EAED;
+    --muted:#8B93A1;
+    --accent:#5EEAD4;
+    --accent-dim:#2D5C56;
+    --warn:#F2A93B;
+    --radius:10px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter', sans-serif;
+    line-height:1.6;
+    overflow-x:hidden;
+  }
+  .mono{font-family:'JetBrains Mono', monospace;}
+  h1,h2,h3{font-family:'Space Grotesk', sans-serif; font-weight:600; letter-spacing:-0.01em;}
+
+  /* background grid texture */
+  .grid-bg{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(94,234,212,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94,234,212,0.035) 1px, transparent 1px);
+    background-size:42px 42px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
+  }
+
+  .wrap{max-width:920px; margin:0 auto; padding:0 28px; position:relative; z-index:1;}
+  section{padding:90px 0;}
+
+  /* ---------- HERO ---------- */
+  .hero{padding:120px 0 80px; text-align:left; position:relative;}
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-family:'JetBrains Mono', monospace; font-size:12.5px; letter-spacing:0.06em;
+    color:var(--accent); text-transform:uppercase; margin-bottom:24px;
+    border:1px solid var(--accent-dim); padding:6px 12px; border-radius:100px;
+  }
+  .eyebrow .dot{width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 8px var(--accent); animation:pulse 2s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+
+  .hero h1{
+    font-size:clamp(34px, 5.4vw, 56px);
+    line-height:1.08;
+    max-width:780px;
+    margin-bottom:22px;
+  }
+  .hero h1 .hl{color:var(--accent);}
+  .hero p.lede{
+    font-size:18px; color:var(--muted); max-width:600px; margin-bottom:36px;
+  }
+  .hero-actions{display:flex; gap:14px; flex-wrap:wrap; align-items:center;}
+  .btn{
+    font-family:'Space Grotesk', sans-serif; font-weight:600; font-size:15px;
+    padding:13px 24px; border-radius:8px; border:1px solid transparent;
+    cursor:pointer; text-decoration:none; display:inline-block;
+  }
+  .btn-primary{background:var(--accent); color:#06211D;}
+  .btn-ghost{border-color:var(--line); color:var(--text);}
+
+  /* ---------- DIAGRAM (signature element) ---------- */
+  .diagram-card{
+    margin-top:64px; border:1px solid var(--line); border-radius:var(--radius);
+    background:linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+    padding:30px 26px 18px;
+    overflow:hidden;
+  }
+  .diagram-label{
+    font-family:'JetBrains Mono', monospace; font-size:11.5px; color:var(--muted);
+    text-transform:uppercase; letter-spacing:0.08em; margin-bottom:18px;
+  }
+  svg{display:block; width:100%; height:auto;}
+  .node-box{fill:var(--surface-2); stroke:var(--line); stroke-width:1;}
+  .node-box.warn{stroke:var(--warn); stroke-dasharray:4 3;}
+  .node-box.good{stroke:var(--accent);}
+  .node-text{font-family:'JetBrains Mono', monospace; font-size:11px; fill:var(--text);}
+  .node-sub{font-family:'Inter', sans-serif; font-size:9.5px; fill:var(--muted);}
+  .flow-line{stroke:var(--line); stroke-width:1.5; fill:none;}
+  .flow-line.warn{stroke:var(--warn); stroke-dasharray:3 3;}
+  .packet{fill:var(--accent); filter:drop-shadow(0 0 4px var(--accent));}
+
+  /* ---------- SECTION HEADERS ---------- */
+  .section-head{margin-bottom:38px; max-width:640px;}
+  .section-tag{
+    font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--accent);
+    text-transform:uppercase; letter-spacing:0.08em; margin-bottom:10px; display:block;
+  }
+  .section-head h2{font-size:clamp(24px,3.4vw,32px);}
+  .section-head p{color:var(--muted); margin-top:12px; font-size:15.5px;}
+
+  /* ---------- PROBLEM / FIX two-col ---------- */
+  .compare{display:grid; grid-template-columns:1fr 1fr; gap:20px;}
+  @media(max-width:720px){.compare{grid-template-columns:1fr;}}
+  .compare .card{
+    border:1px solid var(--line); border-radius:var(--radius); padding:24px;
+    background:var(--surface);
+  }
+  .compare .card.before{border-color:#3a2c1c;}
+  .compare .card .tag{
+    font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:0.06em;
+    text-transform:uppercase; margin-bottom:14px; display:inline-block;
+  }
+  .tag.before-tag{color:var(--warn);}
+  .tag.after-tag{color:var(--accent);}
+  .compare ul{list-style:none; margin-top:10px;}
+  .compare li{
+    font-size:14.5px; color:var(--muted); margin-bottom:10px; padding-left:18px; position:relative;
+  }
+  .compare li::before{content:"–"; position:absolute; left:0; color:var(--line);}
+  .compare .card.after li::before{content:"+"; color:var(--accent);}
+
+  /* ---------- STACK rationale ---------- */
+  .stack-row{
+    display:flex; gap:18px; border:1px solid var(--line); border-radius:var(--radius);
+    padding:22px; background:var(--surface); margin-bottom:14px; align-items:flex-start;
+  }
+  .stack-chip{
+    font-family:'JetBrains Mono', monospace; font-size:13px; color:var(--accent);
+    border:1px solid var(--accent-dim); border-radius:6px; padding:6px 12px; white-space:nowrap;
+  }
+  .stack-row p{color:var(--muted); font-size:14.5px;}
+
+  /* ---------- PORTFOLIO ---------- */
+  .proof-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px;}
+  @media(max-width:780px){.proof-grid{grid-template-columns:1fr;}}
+  .proof-card{
+    border:1px solid var(--line); border-radius:var(--radius); padding:22px;
+    background:var(--surface); transition:border-color .2s ease, transform .2s ease;
+  }
+  .proof-card:hover{border-color:var(--accent-dim); transform:translateY(-2px);}
+  .proof-card .ptag{
+    font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--muted);
+    text-transform:uppercase; letter-spacing:.05em; margin-bottom:10px; display:block;
+  }
+  .proof-card h3{font-size:17px; margin-bottom:8px;}
+  .proof-card a{color:var(--accent); font-size:13px; text-decoration:none; font-family:'JetBrains Mono', monospace;}
+  .proof-card p{color:var(--muted); font-size:13.5px; margin-top:10px;}
+
+  /* ---------- PHASE TIMELINE ---------- */
+  .timeline{border-left:1px solid var(--line); margin-left:8px; padding-left:30px;}
+  .t-item{position:relative; padding-bottom:30px;}
+  .t-item:last-child{padding-bottom:0;}
+  .t-item::before{
+    content:""; position:absolute; left:-35px; top:4px; width:10px; height:10px;
+    border-radius:50%; background:var(--bg); border:2px solid var(--accent);
+  }
+  .t-head{display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px;}
+  .t-head h4{font-family:'Space Grotesk',sans-serif; font-size:15.5px; font-weight:600;}
+  .t-hours{font-family:'JetBrains Mono', monospace; color:var(--accent); font-size:13px;}
+  .t-item p{color:var(--muted); font-size:14px; margin-top:6px;}
+  .t-total{
+    margin-top:24px; padding-top:18px; border-top:1px solid var(--line);
+    display:flex; justify-content:space-between; font-family:'Space Grotesk',sans-serif;
+    font-weight:600; font-size:16px;
+  }
+  .t-total span:last-child{color:var(--accent); font-family:'JetBrains Mono', monospace;}
+
+  /* ---------- ANSWER CALLOUT ---------- */
+  .callout{
+    border:1px solid var(--accent-dim); border-radius:var(--radius); padding:26px;
+    background:linear-gradient(180deg, rgba(94,234,212,0.05), transparent);
+  }
+  .callout .q{font-family:'JetBrains Mono', monospace; color:var(--warn); font-size:12.5px; margin-bottom:10px; text-transform:uppercase; letter-spacing:.05em;}
+  .callout p{color:var(--text); font-size:15px;}
+
+  /* ---------- CTA / DISCOVERY ---------- */
+  .cta-box{
+    border:1px solid var(--line); border-radius:var(--radius); padding:40px;
+    background:var(--surface); text-align:center;
+  }
+  .cta-box h2{font-size:24px; margin-bottom:14px;}
+  .cta-box p{color:var(--muted); max-width:520px; margin:0 auto 26px; font-size:15px;}
+
+  footer{padding:40px 0 70px; text-align:center; color:var(--muted); font-size:13px; font-family:'JetBrains Mono', monospace;}
+
+  /* reveal on scroll */
+  .reveal{opacity:0; transform:translateY(16px); transition:opacity .6s ease, transform .6s ease;}
+  .reveal.in{opacity:1; transform:translateY(0);}
+
+  @media (prefers-reduced-motion: reduce){
+    .reveal{opacity:1; transform:none; transition:none;}
+    .eyebrow .dot{animation:none;}
+  }
+</style>
+</head>
+<body>
+
+<div class="grid-bg"></div>
+
+<div class="wrap">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="eyebrow"><span class="dot"></span>Backend Architecture Proposal</div>
+    <h1>Your WooCommerce store shouldn't have to <span class="hl">talk to every supplier directly.</span></h1>
+    <p class="lede">Right now WooCommerce is doing the job of an integration layer — API calls, syncing, fulfillment — all at once. I'll build a dedicated Node.js middleware so it doesn't have to.</p>
+    <div class="hero-actions">
+      <a href="#fix" class="btn btn-primary">See the architecture →</a>
+      <a href="#proof" class="btn btn-ghost">View similar builds</a>
+    </div>
+
+    <div class="diagram-card reveal">
+      <div class="diagram-label">// before vs. proposed flow</div>
+      <svg viewBox="0 0 760 230" xmlns="http://www.w3.org/2000/svg">
+        <!-- BEFORE row -->
+        <text x="0" y="18" class="node-sub" fill="#8B93A1">CURRENT — WooCommerce carries every connection</text>
+        <rect x="0" y="30" width="140" height="40" rx="6" class="node-box warn"/>
+        <text x="70" y="55" text-anchor="middle" class="node-text">WooCommerce</text>
+
+        <path class="flow-line warn" d="M140,42 L260,42"/>
+        <path class="flow-line warn" d="M140,50 L260,58"/>
+        <path class="flow-line warn" d="M140,58 L260,75"/>
+
+        <rect x="260" y="20" width="120" height="30" rx="6" class="node-box warn"/>
+        <text x="320" y="39" text-anchor="middle" class="node-text" font-size="9.5">Supplier A API</text>
+        <rect x="260" y="52" width="120" height="30" rx="6" class="node-box warn"/>
+        <text x="320" y="71" text-anchor="middle" class="node-text" font-size="9.5">Supplier B API</text>
+        <rect x="260" y="80" width="120" height="26" rx="6" class="node-box warn" opacity="0.6"/>
+        <text x="320" y="97" text-anchor="middle" class="node-sub">+ fulfillment, retries…</text>
+
+        <!-- divider -->
+        <line x1="0" y1="125" x2="760" y2="125" stroke="#232938" stroke-dasharray="2 4"/>
+
+        <!-- AFTER row -->
+        <text x="0" y="148" class="node-sub" fill="#5EEAD4">PROPOSED — middleware absorbs the complexity</text>
+
+        <rect x="0" y="160" width="120" height="40" rx="6" class="node-box good"/>
+        <text x="60" y="184" text-anchor="middle" class="node-text">WooCommerce</text>
+
+        <path class="flow-line" d="M120,180 L255,180" marker-end="url(#arrow)"/>
+        <circle class="packet" r="3"><animateMotion dur="2.2s" repeatCount="indefinite" path="M120,180 L255,180"/></circle>
+
+        <rect x="255" y="150" width="160" height="60" rx="6" class="node-box good"/>
+        <text x="335" y="176" text-anchor="middle" class="node-text">Node.js Middleware</text>
+        <text x="335" y="192" text-anchor="middle" class="node-sub">NestJS · queues · sync</text>
+
+        <path class="flow-line" d="M415,168 L560,150" marker-end="url(#arrow)"/>
+        <circle class="packet" r="2.5"><animateMotion dur="1.8s" repeatCount="indefinite" path="M415,168 L560,150"/></circle>
+        <path class="flow-line" d="M415,180 L560,180" marker-end="url(#arrow)"/>
+        <circle class="packet" r="2.5"><animateMotion dur="2.4s" repeatCount="indefinite" path="M415,180 L560,180"/></circle>
+        <path class="flow-line" d="M415,192 L560,210" marker-end="url(#arrow)"/>
+        <circle class="packet" r="2.5"><animateMotion dur="2s" repeatCount="indefinite" path="M415,192 L560,210"/></circle>
+
+        <rect x="560" y="135" width="120" height="28" rx="6" class="node-box"/>
+        <text x="620" y="153" text-anchor="middle" class="node-text" font-size="9.5">Supplier A</text>
+        <rect x="560" y="166" width="120" height="28" rx="6" class="node-box"/>
+        <text x="620" y="184" text-anchor="middle" class="node-text" font-size="9.5">Supplier B</text>
+        <rect x="560" y="197" width="120" height="28" rx="6" class="node-box"/>
+        <text x="620" y="215" text-anchor="middle" class="node-text" font-size="9.5">Supplier N…</text>
+
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#5EEAD4"/>
+          </marker>
+        </defs>
+      </svg>
+    </div>
+  </section>
+
+  <!-- THE PROBLEM / FIX -->
+  <section id="fix">
+    <div class="section-head reveal">
+      <span class="section-tag">01 — Diagnosis</span>
+      <h2>Why this gets harder with every new supplier</h2>
+      <p>WooCommerce was never meant to be an integration hub. As supplier count grows, so does the surface area for failure — and there's no clean place to put retry logic, normalization, or sync scheduling.</p>
+    </div>
+    <div class="compare reveal">
+      <div class="card before">
+        <span class="tag before-tag">Today</span>
+        <ul>
+          <li>Supplier APIs called directly from WordPress</li>
+          <li>No isolated retry or failure handling</li>
+          <li>Product sync logic tangled with storefront code</li>
+          <li>Every new supplier raises plugin complexity</li>
+          <li>Fulfillment and inventory updates can collide</li>
+        </ul>
+      </div>
+      <div class="card after">
+        <span class="tag after-tag">Proposed</span>
+        <ul>
+          <li>WordPress only reads already-processed data</li>
+          <li>Middleware owns connections, retries, queues</li>
+          <li>One unified data model across all suppliers</li>
+          <li>New supplier = new connector module, nothing else changes</li>
+          <li>Idempotent order processing — no duplicate fulfillment</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- STACK RATIONALE -->
+  <section>
+    <div class="section-head reveal">
+      <span class="section-tag">02 — Stack</span>
+      <h2>Why NestJS + TypeScript specifically</h2>
+    </div>
+    <div class="reveal">
+      <div class="stack-row">
+        <span class="stack-chip">Connectors</span>
+        <p>Each supplier becomes its own typed module with a shared interface — adding one doesn't touch the others.</p>
+      </div>
+      <div class="stack-row">
+        <span class="stack-chip">Background jobs</span>
+        <p>Scheduled sync and webhook processing run independently of storefront traffic, so a slow supplier never slows your site.</p>
+      </div>
+      <div class="stack-row">
+        <span class="stack-chip">Idempotency</span>
+        <p>Webhook and order events are deduplicated at the middleware layer, so retries never create duplicate fulfillment.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROOF -->
+  <section id="proof">
+    <div class="section-head reveal">
+      <span class="section-tag">03 — Proven on similar systems</span>
+      <h2>Backend / API-heavy work I've shipped</h2>
+      <p>Each link is live — open in a new tab any time.</p>
+    </div>
+    <div class="proof-grid reveal">
+      <div class="proof-card">
+        <span class="ptag">Real-time backend</span>
+        <h3>Rawcaster</h3>
+        <p>Backend systems handling live data processing and integration logic.</p>
+        <a href="https://rawcaster.com" target="_blank" rel="noopener">rawcaster.com →</a>
+      </div>
+      <div class="proof-card">
+        <span class="ptag">Multi-provider API layer</span>
+        <h3>Point.me</h3>
+        <p>Aggregates and normalizes data across many external providers — same shape as a multi-supplier sync engine.</p>
+        <a href="https://www.point.me" target="_blank" rel="noopener">point.me →</a>
+      </div>
+      <div class="proof-card">
+        <span class="ptag">Transaction processing</span>
+        <h3>PayNearMe</h3>
+        <p>Scalable backend architecture built around reliable, idempotent transaction handling.</p>
+        <a href="https://www.paynearme.com" target="_blank" rel="noopener">paynearme.com →</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- PHASE 1 -->
+  <section>
+    <div class="section-head reveal">
+      <span class="section-tag">04 — Phase 1 plan</span>
+      <h2>~90–110 hours, broken down by architecture block</h2>
+    </div>
+    <div class="timeline reveal">
+      <div class="t-item">
+        <div class="t-head"><h4>Architecture planning & DB design</h4><span class="t-hours">10–15 hrs</span></div>
+        <p>Define middleware structure, connector pattern, data flow, and DB mapping strategy.</p>
+      </div>
+      <div class="t-item">
+        <div class="t-head"><h4>Core middleware framework</h4><span class="t-hours">20–25 hrs</span></div>
+        <p>NestJS/Node.js architecture, reusable services, auth, logging, error handling.</p>
+      </div>
+      <div class="t-item">
+        <div class="t-head"><h4>First supplier connector</h4><span class="t-hours">20–25 hrs</span></div>
+        <p>Supplier-specific connector, API communication layer, request/response handling.</p>
+      </div>
+      <div class="t-item">
+        <div class="t-head"><h4>Data normalization & sync jobs</h4><span class="t-hours">12–15 hrs</span></div>
+        <p>Unified internal data model, scheduled background sync for products, usage, inventory.</p>
+      </div>
+      <div class="t-item">
+        <div class="t-head"><h4>Order fulfillment & webhook idempotency</h4><span class="t-hours">15–20 hrs</span></div>
+        <p>Instant order processing, retry logic, duplicate prevention, fulfillment confirmation.</p>
+      </div>
+      <div class="t-item">
+        <div class="t-head"><h4>Testing & deployment</h4><span class="t-hours">10 hrs</span></div>
+        <p>End-to-end testing, monitoring setup, production deployment.</p>
+      </div>
+      <div class="t-total"><span>Phase 1 total</span><span>~90–110 hrs</span></div>
+    </div>
+  </section>
+
+  <!-- SUPPLIER #2 ANSWER -->
+  <section>
+    <div class="section-head reveal">
+      <span class="section-tag">05 — Your question, answered</span>
+      <h2>What does supplier #2 cost once the framework exists?</h2>
+    </div>
+    <div class="callout reveal">
+      <div class="q">Marginal cost of each additional supplier</div>
+      <p>Once the framework's built, supplier #2 only needs around <strong>12–18 hours</strong>. The database, queues, webhook logic, retries, and sync engine are already reusable — the only new work is the supplier-specific connector and mapping its API into the existing unified data model. That ratio holds for every supplier added after.</p>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section>
+    <div class="cta-box reveal">
+      <h2>One thing before Phase 1 starts</h2>
+      <p>How many supplier integrations are planned after Phase 1? That number decides how much I generalize the connector interface from day one — worth nailing down before any code gets written.</p>
+      <a href="https://www.upwork.com/freelancers/~0146024e7b17ad1e9a" target="_blank" rel="noopener" class="btn btn-primary">Let's start the conversation</a>
+    </div>
+  </section>
+
+  <footer>built for the supplier-integration middleware role</footer>
+</div>
+
+<script>
+  const els = document.querySelectorAll('.reveal');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} });
+  }, {threshold:0.15});
+  els.forEach(el=>io.observe(el));
+</script>
+
+</body>
+</html>
